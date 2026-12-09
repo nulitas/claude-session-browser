@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Claude Session Browser</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#f7f7f5; --panel:#fff; --ink:#1d1d1b; --mute:#6b6b66; --line:#e3e2dd; --accent:#3b5bdb; --danger:#c92a2a; --ok:#2b8a3e; --soft:#f0efe9; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161615; --panel:#1f1f1d; --ink:#ecebe6; --mute:#9a9992; --line:#33332f; --accent:#748ffc; --danger:#ff6b6b; --ok:#69db7c; --soft:#272724; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; background:var(--bg); color:var(--ink); height:100vh; display:flex; flex-direction:column; }
+  header { padding:12px 18px; border-bottom:1px solid var(--line); display:flex; gap:12px; align-items:center; flex-wrap:wrap; background:var(--panel); }
+  header h1 { font-size:16px; margin:0 12px 0 0; }
+  .stat { color:var(--mute); font-size:13px; }
+  input[type=search], select { padding:6px 10px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--ink); font:inherit; }
+  input[type=search] { min-width:260px; }
+  button { font:inherit; padding:6px 12px; border-radius:6px; border:1px solid var(--line); background:var(--panel); color:var(--ink); cursor:pointer; }
+  button:hover { border-color:var(--mute); }
+  button.danger { background:var(--danger); border-color:var(--danger); color:#fff; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  main { flex:1; display:grid; grid-template-columns:minmax(380px, 40%) 1fr; min-height:0; }
+  #list { overflow:auto; border-right:1px solid var(--line); }
+  .grp { position:sticky; top:0; background:var(--soft); padding:6px 14px; font-size:12px; color:var(--mute); border-bottom:1px solid var(--line); display:flex; justify-content:space-between; z-index:1; }
+  .row { display:flex; gap:10px; padding:10px 14px; border-bottom:1px solid var(--line); cursor:pointer; align-items:flex-start; }
+  .row:hover { background:var(--soft); }
+  .row.sel { background:color-mix(in srgb, var(--accent) 12%, transparent); }
+  .row input { margin-top:3px; }
+  .row .t { font-weight:550; overflow:hidden; text-overflow:ellipsis; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+  .row .m { color:var(--mute); font-size:12px; margin-top:2px; }
+  .badge { display:inline-block; font-size:11px; padding:1px 6px; border-radius:10px; background:var(--ok); color:#fff; margin-left:6px; vertical-align:middle; }
+  #view { overflow:auto; padding:0 24px 40px; }
+  #view .empty { color:var(--mute); margin-top:40px; text-align:center; }
+  .vh { position:sticky; top:0; background:var(--bg); padding:14px 0 10px; border-bottom:1px solid var(--line); margin-bottom:12px; z-index:1; }
+  .vh h2 { margin:0 0 4px; font-size:16px; }
+  .vh .m { color:var(--mute); font-size:12px; word-break:break-all; }
+  .vh .tools { margin-top:8px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; font-size:13px; }
+  .msg { margin:10px 0; padding:10px 12px; border-radius:8px; background:var(--panel); border:1px solid var(--line); }
+  .msg.user { border-left:3px solid var(--accent); }
+  .msg.user { background:color-mix(in srgb, var(--accent) 7%, var(--panel)); }
+  .msg .who { text-transform:none; letter-spacing:0; font-size:12px; font-weight:600; }
+  .day { text-align:center; color:var(--mute); font-size:12px; margin:22px 0 8px; }
+  .event { text-align:center; color:var(--mute); font-size:12.5px; margin:8px auto; max-width:900px; }
+  .event.out { margin-top:-4px; font-style:italic; }
+  details.steps, details.paste { background:var(--soft); border-radius:6px; padding:6px 10px; margin:8px 0; }
+  details.steps > summary, details.paste > summary { font-size:13px; }
+  .steplist { margin-top:6px; }
+  details.step { border-top:1px solid var(--line); padding:5px 0 5px 4px; }
+  details.step > summary { font-size:13px; color:var(--ink); }
+  details.step.err > summary, .warn { color:var(--danger); }
+  .stepbody { margin:6px 0 2px; font-size:13.5px; }
+  .stepbody .lbl { font-size:11px; color:var(--mute); margin-top:6px; }
+  .stepbody pre, pre.stepbody { white-space:pre-wrap; word-break:break-word; font:12px/1.4 ui-monospace, Menlo, monospace; max-height:320px; overflow:auto; margin:3px 0; }
+  details.note { opacity:.8; }
+  details.info { margin-top:6px; } details.info summary { font-size:12px; }
+  details.info table { font-size:12px; color:var(--mute); margin-top:4px; border-collapse:collapse; }
+  details.info td { padding:2px 12px 2px 0; word-break:break-all; vertical-align:top; } details.info td:first-child { white-space:nowrap; }
+  .msg.assistant { border-left:3px solid var(--ok); }
+  .msg .who { font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--mute); margin-bottom:4px; }
+  .blk { white-space:pre-wrap; word-break:break-word; }
+  .blk + .blk { margin-top:8px; }
+  #view { font-size:15px; }
+  .msg { max-width:900px; }
+  .md { white-space:normal; line-height:1.6; }
+  .md > :first-child { margin-top:0; } .md > :last-child { margin-bottom:0; }
+  .md p { margin:0 0 .7em; }
+  .md h1, .md h2, .md h3, .md h4 { margin:1.1em 0 .45em; line-height:1.3; }
+  .md h1 { font-size:1.3em; } .md h2 { font-size:1.18em; } .md h3 { font-size:1.06em; } .md h4 { font-size:1em; }
+  .md ul, .md ol { margin:0 0 .7em; padding-left:1.5em; } .md li { margin:.2em 0; } .md li > ul, .md li > ol { margin:.2em 0 0; }
+  .md code { font:.88em ui-monospace, Menlo, monospace; background:var(--soft); padding:.1em .35em; border-radius:4px; }
+  .md pre { background:var(--soft); padding:10px 12px; border-radius:6px; overflow:auto; margin:0 0 .8em; }
+  .md pre code { background:none; padding:0; font-size:12.5px; line-height:1.45; white-space:pre; }
+  .md blockquote { margin:0 0 .7em; padding:.1em 0 .1em 12px; border-left:3px solid var(--line); color:var(--mute); }
+  .md table { border-collapse:collapse; margin:0 0 .8em; font-size:.92em; display:block; overflow:auto; }
+  .md th, .md td { border:1px solid var(--line); padding:5px 9px; text-align:left; vertical-align:top; }
+  .md th { background:var(--soft); }
+  .md hr { border:0; border-top:1px solid var(--line); margin:1em 0; }
+  .md a { color:var(--accent); }
+  a.img { display:block; } a.img img { max-width:100%; max-height:480px; border-radius:6px; border:1px solid var(--line); display:block; background:var(--soft); }
+  details a.img { margin:6px 0; }
+  details.tool, details.think { background:var(--soft); border-radius:6px; padding:4px 8px; }
+  details summary { cursor:pointer; color:var(--mute); font-size:12px; }
+  details pre { white-space:pre-wrap; word-break:break-word; font:12px/1.4 ui-monospace, Menlo, monospace; margin:6px 0 2px; max-height:420px; overflow:auto; }
+  .err summary { color:var(--danger); }
+  dialog { border:1px solid var(--line); border-radius:10px; background:var(--panel); color:var(--ink); max-width:640px; width:90vw; padding:20px; }
+  dialog::backdrop { background:rgba(0,0,0,.45); }
+  dialog ul { max-height:260px; overflow:auto; font:12px ui-monospace, monospace; padding-left:18px; color:var(--mute); }
+  dialog .acts { display:flex; justify-content:flex-end; gap:8px; margin-top:14px; }
+  .toast { position:fixed; bottom:18px; right:18px; background:var(--ink); color:var(--bg); padding:10px 14px; border-radius:8px; font-size:13px; max-width:420px; }
+  table.temp { width:100%; border-collapse:collapse; font-size:13px; }
+  table.temp td, table.temp th { padding:6px 8px; border-bottom:1px solid var(--line); text-align:left; }
+  table.temp td.p { font-family:ui-monospace, monospace; font-size:12px; word-break:break-all; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Claude Session Browser</h1>
+  <input type="search" id="q" placeholder="Search title, folder, session id…">
+  <select id="cfg"><option value="">All config dirs</option></select>
+  <button id="selAll">Select visible</button>
+  <button id="selNone">Clear</button>
+  <button id="delSel" class="danger" disabled>Delete selected</button>
+  <button id="tempBtn">Temp leftovers</button>
+  <button id="reload">Refresh</button>
+  <span class="stat" id="stat"></span>
+</header>
+<main>
+  <div id="list"></div>
+  <div id="view"><div class="empty">Select a session to read its messages.</div></div>
+</main>
+
+<dialog id="dlg">
+  <h3 id="dlgTitle" style="margin-top:0">Delete?</h3>
+  <div id="dlgBody"></div>
+  <label style="display:block;margin-top:12px;font-size:13px">Type <b>delete</b> to confirm:
+    <input id="dlgConfirm" autocomplete="off" style="margin-left:6px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)"></label>
+  <div class="acts"><button id="dlgCancel">Cancel</button><button id="dlgOk" class="danger" disabled>Delete permanently</button></div>
+</dialog>
+
+<script>
+const TOKEN = "__TOKEN__";
+let DATA = { sessions: [], orphans: [] }, SEL = new Set(), CUR = null, SHOW_META = false, SHOW_TOOLS = false;
+const $ = s => document.querySelector(s);
+const key = r => r.config + "|" + r.project + "|" + r.id;
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+const fmtSize = b => b < 1024 ? b + " B" : b < 1048576 ? (b/1024).toFixed(1) + " KB" : b < 1073741824 ? (b/1048576).toFixed(1) + " MB" : (b/1073741824).toFixed(2) + " GB";
+const fmtDate = t => t ? new Date(typeof t === "number" ? t * 1000 : t).toLocaleString() : "—";
+const prettyProj = p => p.replace(/^-/, "/").replace(/-/g, "/");
+// Minimal, safe Markdown renderer: input is HTML-escaped first, then formatted.
+function mdInline(t) {
+  const codes = [];
+  t = t.replace(/`([^`\n]+)`/g, (_, c) => { codes.push(c); return "\u0000" + (codes.length - 1) + "\u0000"; });
+  t = t.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+       .replace(/\*\*([^*\n]+?)\*\*/g, "<strong>$1</strong>")
+       .replace(/__([^_\n]+?)__/g, "<strong>$1</strong>")
+       .replace(/(^|[^*\w])\*([^*\s][^*\n]*?)\*(?!\w)/g, "$1<em>$2</em>")
+       .replace(/~~([^~\n]+)~~/g, "<del>$1</del>");
+  return t.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codes[i]}</code>`);
+}
+function md(src) {
+  const lines = esc(src).replace(/\r\n?/g, "\n").split("\n");
+  let out = "", i = 0;
+  const isTableSep = l => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l);
+  const cells = l => l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map(c => mdInline(c.trim()));
+  while (i < lines.length) {
+    let l = lines[i];
+    if (/^\s*```/.test(l)) {                       // fenced code
+      const buf = []; i++;
+      while (i < lines.length && !/^\s*```/.test(lines[i])) buf.push(lines[i++]);
+      i++; out += `<pre><code>${buf.join("\n")}</code></pre>`; continue;
+    }
+    if (!l.trim()) { i++; continue; }
+    let h = l.match(/^(#{1,6})\s+(.*)$/);
+    if (h) { const n = Math.min(h[1].length, 4); out += `<h${n}>${mdInline(h[2])}</h${n}>`; i++; continue; }
+    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)) { out += "<hr>"; i++; continue; }
+    if (l.includes("|") && i + 1 < lines.length && isTableSep(lines[i + 1])) {   // table
+      const head = cells(l); i += 2; let body = "";
+      while (i < lines.length && lines[i].includes("|") && lines[i].trim()) body += "<tr>" + cells(lines[i++]).map(c => `<td>${c}</td>`).join("") + "</tr>";
+      out += `<table><thead><tr>${head.map(c => `<th>${c}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table>`; continue;
+    }
+    if (/^&gt;\s?/.test(l)) {
+      const buf = []; while (i < lines.length && /^&gt;\s?/.test(lines[i])) buf.push(lines[i++].replace(/^&gt;\s?/, ""));
+      out += `<blockquote>${md(buf.join("\n").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"'))}</blockquote>`; continue;
+    }
+    if (/^\s*([-*+]|\d+[.)])\s+/.test(l)) {        // lists, nested by indent
+      const stack = [];
+      while (i < lines.length) {
+        const m = lines[i].match(/^(\s*)([-*+]|\d+[.)])\s+(.*)$/);
+        if (!m) {
+          if (lines[i].trim() && /^\s+/.test(lines[i]) && stack.length) { out += " " + mdInline(lines[i].trim()); i++; continue; }
+          break;
+        }
+        const ind = m[1].replace(/\t/g, "    ").length, tag = /\d/.test(m[2]) ? "ol" : "ul";
+        while (stack.length && ind < stack[stack.length - 1].ind) out += `</li></${stack.pop().tag}>`;
+        if (!stack.length || ind > stack[stack.length - 1].ind) { out += `<${tag}><li>`; stack.push({ ind, tag }); }
+        else if (stack[stack.length - 1].tag !== tag) { out += `</li></${stack.pop().tag}><${tag}><li>`; stack.push({ ind, tag }); }
+        else out += "</li><li>";
+        out += mdInline(m[3]); i++;
+        if (i < lines.length && !lines[i].trim() && i + 1 < lines.length && /^\s*([-*+]|\d+[.)])\s+/.test(lines[i + 1])) i++;
+      }
+      while (stack.length) out += `</li></${stack.pop().tag}>`;
+      continue;
+    }
+    const buf = [];                                   // paragraph
+    while (i < lines.length && lines[i].trim() && !/^\s*(```|#{1,6}\s|&gt;|([-*+]|\d+[.)])\s+|([-*_])(\s*\3){2,}\s*$)/.test(lines[i])) buf.push(mdInline(lines[i++]));
+    if (!buf.length) buf.push(mdInline(lines[i++]));
+    out += `<p>${buf.join("<br>")}</p>`;
+  }
+  return out;
+}
+
+
+async function api(path, body) {
+  const r = await fetch(path, body ? { method:"POST", headers:{ "X-Token":TOKEN, "Content-Type":"application/json" }, body:JSON.stringify(body) } : { headers:{ "X-Token":TOKEN } });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.status);
+  return j;
+}
+function toast(msg) { const d = document.createElement("div"); d.className = "toast"; d.textContent = msg; document.body.append(d); setTimeout(() => d.remove(), 4500); }
+
+async function load() {
+  $("#stat").textContent = "Scanning…";
+  DATA = await api("/api/sessions");
+  const sel = $("#cfg"), v = sel.value;
+  sel.innerHTML = '<option value="">All config dirs</option>' + DATA.configs.map(c => `<option ${c===v?"selected":""}>${esc(c)}</option>`).join("");
+  const live = new Set(DATA.sessions.map(key));
+  SEL = new Set([...SEL].filter(k => live.has(k)));
+  render();
+}
+
+function visible() {
+  const q = $("#q").value.toLowerCase().trim(), c = $("#cfg").value;
+  return DATA.sessions.filter(r => (!c || r.config === c) &&
+    (!q || [r.title, r.cwd, r.project, r.id, r.branch].join(" ").toLowerCase().includes(q)));
+}
+
+function render() {
+  const rows = visible();
+  const total = DATA.sessions.reduce((a, r) => a + r.size, 0);
+  $("#stat").textContent = `${rows.length} of ${DATA.sessions.length} sessions · ${fmtSize(total)} total`;
+  let html = "", last = "";
+  for (const r of rows) {
+    const g = r.config + " › " + prettyProj(r.project);
+    if (g !== last) { html += `<div class="grp"><span>${esc(r.config.replace(/^.*\//, "~/"))} › ${esc(r.cwd || prettyProj(r.project))}</span></div>`; last = g; }
+    const k = key(r);
+    html += `<div class="row ${CUR && key(CUR) === k ? "sel" : ""}" data-k="${esc(k)}">
+      <input type="checkbox" ${SEL.has(k) ? "checked" : ""} ${r.active ? "disabled title='Running — close it first'" : ""}>
+      <div style="min-width:0;flex:1"><div class="t">${esc(r.title)}${r.active ? '<span class="badge">running</span>' : ""}</div>
+      <div class="m">${fmtDate(r.mtime)} · ${r.user + r.assistant} msgs · ${fmtSize(r.size)}${r.branch ? " · " + esc(r.branch) : ""}</div></div></div>`;
+  }
+  $("#list").innerHTML = html || '<div class="empty" style="padding:30px;color:var(--mute)">No sessions found.</div>';
+  $("#delSel").disabled = SEL.size === 0;
+  $("#delSel").textContent = SEL.size ? `Delete selected (${SEL.size})` : "Delete selected";
+}
+
+$("#list").addEventListener("click", e => {
+  const row = e.target.closest(".row"); if (!row) return;
+  const k = row.dataset.k;
+  if (e.target.type === "checkbox") { e.target.checked ? SEL.add(k) : SEL.delete(k); render(); return; }
+  open(DATA.sessions.find(r => key(r) === k));
+});
+
+async function open(r) {
+  CUR = r; render();
+  $("#view").innerHTML = '<div class="empty">Loading…</div>';
+  try {
+    const j = await api(`/api/messages?config=${encodeURIComponent(r.config)}&project=${encodeURIComponent(r.project)}&id=${encodeURIComponent(r.id)}`);
+    CUR = j.session; renderView(j.messages);
+  } catch (e) { $("#view").innerHTML = `<div class="empty">Error: ${esc(e.message)}</div>`; }
+}
+
+function imgTag(b) {
+  if (!b.ref) return `<div class="blk">${esc(b.text || "[image]")}</div>`;
+  const r = CUR;
+  const src = `/api/image?t=${encodeURIComponent(TOKEN)}&config=${encodeURIComponent(r.config)}&project=${encodeURIComponent(r.project)}&id=${encodeURIComponent(r.id)}&ref=${b.ref}`;
+  return `<a class="blk img" href="${src}" target="_blank" title="Open full size"><img src="${src}" loading="lazy" alt="image from session"></a>`;
+}
+
+// ---- turn raw transcript text into plain, friendly pieces
+const stripAnsi = t => t.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "");
+function cleanUserText(text) {
+  const items = [];
+  let t = text;
+  if (/This session is being continued from a previous conversation/.test(t.slice(0, 2000)))
+    return [{ type: "note", title: "Summary of the earlier conversation", text: t }];
+  t = t.replace(/<system-reminder>([\s\S]*?)<\/system-reminder>/g, (_, x) => { items.push({ type: "note", title: "System reminder", text: x.trim() }); return ""; });
+  t = t.replace(/<local-command-caveat>[\s\S]*?<\/local-command-caveat>/g, "");
+  const cmd = t.match(/<command-name>([\s\S]*?)<\/command-name>/);
+  if (cmd) {
+    const args = (t.match(/<command-args>([\s\S]*?)<\/command-args>/) || [])[1] || "";
+    const name = cmd[1].trim().startsWith("/") ? cmd[1].trim() : "/" + cmd[1].trim();
+    items.push({ type: "event", text: `Used the ${name} command` + (args.trim() ? ` — ${args.trim()}` : "") });
+    t = t.replace(/<command-(name|message|args)>[\s\S]*?<\/command-\1>/g, "");
+  }
+  t = t.replace(/<local-command-(stdout|stderr)>([\s\S]*?)<\/local-command-\1>/g, (_, k, x) => {
+    x = stripAnsi(x).trim(); if (x) items.push({ type: "event-out", text: x }); return "";
+  });
+  t = t.replace(/<bash-input>([\s\S]*?)<\/bash-input>/g, (_, x) => { items.push({ type: "event", text: "Ran in the terminal: " + x.trim() }); return ""; });
+  t = t.replace(/<bash-(stdout|stderr)>([\s\S]*?)<\/bash-\1>/g, (_, k, x) => {
+    x = stripAnsi(x).trim(); if (x) items.push({ type: "output", title: "Terminal output", text: x }); return "";
+  });
+  t = t.replace(/<task-notification>([\s\S]*?)<\/task-notification>/g, (_, x) => {
+    const sum = (x.match(/<summary>([\s\S]*?)<\/summary>/) || [])[1];
+    items.push({ type: "event", text: "Background task update" + (sum ? ": " + sum.trim() : "") }); return "";
+  });
+  t = t.replace(/<pasted_content[^>]*>([\s\S]*?)<\/pasted_content[^>]*>/g, (_, x) => { items.push({ type: "pasted", text: x.trim() }); return "\u0001"; });
+  t = t.replace(/\[Request interrupted by user[^\]]*\]/g, () => { items.push({ type: "event", text: "You stopped Claude" }); return ""; });
+  t = t.replace(/<\/?[a-z]+(?:[-_][a-z]+)+(?:\s[^>]*)?\/?>/g, "");      // any other internal tags
+  const rest = t.replace(/\u0001/g, "").trim();
+  if (rest) items.unshift({ type: "text", text: rest });
+  return items;
+}
+
+const fmtTime = t => t ? new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+const fmtDay = t => new Date(t).toLocaleDateString([], { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+const fmtShort = t => t ? new Date(t).toLocaleString([], { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) : "—";
+
+function buildTurns(msgs) {
+  const turns = [], results = {};
+  for (const m of msgs) for (const b of m.blocks) if (b.kind === "tool_result" && b.tool_use_id) results[b.tool_use_id] = b;
+  for (const m of msgs) {
+    if (m.role === "user") {
+      const content = m.blocks.filter(b => b.kind !== "tool_result");
+      if (!content.length) continue;                       // tool results attach to Claude's steps
+      const pieces = [];
+      for (const b of content) {
+        if (b.kind === "text") pieces.push(...cleanUserText(b.text));
+        else if (b.kind === "image") pieces.push({ type: "image", b });
+      }
+      if (m.meta) { pieces.forEach(p => { if (p.type === "text") { p.type = "note"; p.title = "System note"; } }); }
+      if (pieces.length) turns.push({ who: "you", ts: m.ts, pieces });
+    } else {
+      let cur = turns[turns.length - 1];
+      if (!cur || cur.who !== "claude") { cur = { who: "claude", ts: m.ts, blocks: [] }; turns.push(cur); }
+      cur.blocks.push(...m.blocks);
+    }
+  }
+  return { turns, results };
+}
+
+function stepHtml(b, results) {
+  if (b.kind === "thinking") return `<details class="step"><summary>Thought it through</summary><div class="md stepbody">${md(b.text)}</div></details>`;
+  const r = results[b.id];
+  const fail = r && r.error;
+  return `<details class="step ${fail ? "err" : ""}"><summary>${esc(b.label || b.name)}${fail ? " — didn’t work" : ""}</summary>
+    <div class="stepbody"><div class="lbl">What Claude sent</div><pre>${esc(b.text)}</pre>
+    ${r ? `<div class="lbl">What came back</div>${r.text ? `<pre>${esc(stripAnsi(r.text))}</pre>` : ""}${(r.images || []).map(imgTag).join("")}` : ""}</div></details>`;
+}
+
+function stepsGroup(steps, results) {
+  const acts = steps.filter(b => b.kind === "tool_use");
+  const labels = acts.map(b => b.label || b.name);
+  let sum = acts.length ? `${acts.length} step${acts.length > 1 ? "s" : ""}: ${labels.slice(0, 2).join(", ")}${labels.length > 2 ? `, and ${labels.length - 2} more` : ""}` : "Thought it through";
+  const fails = acts.filter(b => results[b.id] && results[b.id].error).length;
+  return `<details class="steps" ${SHOW_TOOLS ? "open" : ""}><summary>${esc(sum)}${fails ? ` <span class="warn">(${fails} didn’t work)</span>` : ""}</summary>
+    <div class="steplist">${steps.map(b => stepHtml(b, results)).join("")}</div></details>`;
+}
+
+function pieceHtml(p) {
+  switch (p.type) {
+    case "text": return `<div class="blk md">${md(p.text)}</div>`;
+    case "image": return imgTag(p.b);
+    case "pasted": return `<details class="paste blk"><summary>Pasted text · ${p.text.split("\n").length} lines</summary><div class="md stepbody">${md(p.text)}</div></details>`;
+    case "output": return `<details class="paste blk"><summary>${esc(p.title)}</summary><pre class="stepbody">${esc(p.text)}</pre></details>`;
+    case "note": return SHOW_META ? `<details class="paste blk note"><summary>${esc(p.title)}</summary><div class="md stepbody">${md(p.text)}</div></details>` : "";
+  }
+  return "";
+}
+
+function renderView(msgs) {
+  const r = CUR;
+  const { turns, results } = buildTurns(msgs);
+  const yours = turns.filter(t => t.who === "you" && t.pieces.some(p => p.type === "text")).length;
+  const folder = r.cwd || prettyProj(r.project);
+  let h = `<div class="vh"><h2>${esc(r.title)}${r.active ? '<span class="badge">running</span>' : ""}</h2>
+    <div class="m">${esc(folder.split("/").slice(-2).join("/"))} · ${fmtShort(r.first_ts)} – ${fmtTime(r.last_ts)} · ${yours} message${yours === 1 ? "" : "s"} from you</div>
+    <details class="info"><summary>Session details</summary>
+      <table><tr><td>Folder</td><td>${esc(folder)}</td></tr><tr><td>Session ID</td><td>${esc(r.id)}</td></tr>
+      <tr><td>Started</td><td>${fmtShort(r.first_ts)}</td></tr><tr><td>Last activity</td><td>${fmtShort(r.last_ts)}</td></tr>
+      <tr><td>Disk space</td><td>${fmtSize(r.size)}</td></tr><tr><td>Stored in</td><td>${esc(r.config)}</td></tr>${r.branch ? `<tr><td>Git branch</td><td>${esc(r.branch)}</td></tr>` : ""}</table></details>
+    <div class="tools">
+      <label><input type="checkbox" id="optTools" ${SHOW_TOOLS ? "checked" : ""}> Expand Claude’s steps</label>
+      <label><input type="checkbox" id="optMeta" ${SHOW_META ? "checked" : ""}> Show system notes</label>
+      <span style="flex:1"></span>
+      <button class="danger" id="delOne" ${r.active ? "disabled title='Running — close it first'" : ""}>Delete this session</button>
+    </div></div>`;
+  let lastDay = "";
+  for (const t of turns) {
+    const day = t.ts ? new Date(t.ts).toDateString() : lastDay;
+    if (day !== lastDay && t.ts) { h += `<div class="day">${fmtDay(t.ts)}</div>`; lastDay = day; }
+    if (t.who === "you") {
+      const events = t.pieces.filter(p => p.type === "event" || p.type === "event-out");
+      const body = t.pieces.filter(p => !events.includes(p)).map(pieceHtml).join("");
+      for (const e of events) h += e.type === "event" ? `<div class="event">${esc(e.text)} · ${fmtTime(t.ts)}</div>` : `<div class="event out">${esc(e.text)}</div>`;
+      if (body) h += `<div class="msg user"><div class="who">You · ${fmtTime(t.ts)}</div>${body}</div>`;
+    } else {
+      let body = "", steps = [];
+      const flush = () => { if (steps.length) { body += stepsGroup(steps, results); steps = []; } };
+      for (const b of t.blocks) {
+        if (b.kind === "tool_use" || b.kind === "thinking") { steps.push(b); continue; }
+        flush();
+        if (b.kind === "text") body += `<div class="blk md">${md(b.text)}</div>`;
+        else if (b.kind === "image") body += imgTag(b);
+      }
+      flush();
+      if (body) h += `<div class="msg assistant"><div class="who">Claude · ${fmtTime(t.ts)}</div>${body}</div>`;
+    }
+  }
+  $("#view").innerHTML = h;
+  $("#view").scrollTop = 0;
+  $("#optTools").onchange = e => { SHOW_TOOLS = e.target.checked; renderView(msgs); };
+  $("#optMeta").onchange = e => { SHOW_META = e.target.checked; renderView(msgs); };
+  $("#delOne").onclick = () => confirmDeleteSessions([r]);
+}
+
+function confirmDialog(title, bodyHtml) {
+  return new Promise(res => {
+    const d = $("#dlg");
+    $("#dlgTitle").textContent = title; $("#dlgBody").innerHTML = bodyHtml;
+    $("#dlgConfirm").value = ""; $("#dlgOk").disabled = true;
+    $("#dlgConfirm").oninput = e => $("#dlgOk").disabled = e.target.value.trim().toLowerCase() !== "delete";
+    $("#dlgOk").onclick = () => { d.close(); res(true); };
+    $("#dlgCancel").onclick = () => { d.close(); res(false); };
+    d.onclose = () => res(false);
+    d.showModal(); $("#dlgConfirm").focus();
+  });
+}
+
+async function confirmDeleteSessions(list) {
+  list = list.filter(r => !r.active);
+  if (!list.length) return toast("Running sessions can't be deleted. Close them first.");
+  const size = list.reduce((a, r) => a + r.size, 0);
+  const paths = list.flatMap(r => r.paths);
+  const ok = await confirmDialog(`Delete ${list.length} session${list.length > 1 ? "s" : ""} (${fmtSize(size)})?`,
+    `<p>This permanently removes the transcript, subagent logs, file-edit history and temp files. It cannot be undone, and <code>/resume</code> will no longer find ${list.length > 1 ? "them" : "it"}.</p>
+     <ul>${list.slice(0, 20).map(r => `<li style="font-family:inherit;color:var(--ink)">${esc(r.title.slice(0, 90))}</li>`).join("")}${list.length > 20 ? `<li>…and ${list.length - 20} more</li>` : ""}</ul>
+     <details><summary>${paths.length} files/folders</summary><ul>${paths.map(p => `<li>${esc(p)}</li>`).join("")}</ul></details>`);
+  if (!ok) return;
+  const j = await api("/api/delete", { sessions: list.map(r => ({ config:r.config, project:r.project, id:r.id })) });
+  const good = j.results.filter(x => x.ok), bad = j.results.filter(x => !x.ok);
+  toast(`Deleted ${good.length}, freed ${fmtSize(good.reduce((a, x) => a + (x.freed || 0), 0))}` + (bad.length ? ` · ${bad.length} failed: ${bad[0].error}` : ""));
+  list.forEach(r => SEL.delete(key(r)));
+  if (CUR && list.some(r => key(r) === key(CUR))) { CUR = null; $("#view").innerHTML = '<div class="empty">Session deleted.</div>'; }
+  load();
+}
+
+function showTemp() {
+  CUR = null; render();
+  const o = DATA.orphans;
+  const total = o.reduce((a, x) => a + x.size, 0);
+  $("#view").innerHTML = `<div class="vh"><h2>Temp leftovers</h2>
+    <div class="m">Items in ${esc(DATA.temps.join(", ") || "(no temp dir)")} not tied to an existing transcript: scratchpads, and temp folders whose session was already deleted. ${o.length} items · ${fmtSize(total)}</div>
+    <div class="tools"><span style="flex:1"></span><button class="danger" id="delTemp" disabled>Delete selected</button></div></div>
+    <table class="temp"><tr><th><input type="checkbox" id="tAll"></th><th>Path</th><th>Kind</th><th>Size</th><th>Modified</th></tr>
+    ${o.map((x, i) => `<tr><td><input type="checkbox" data-i="${i}" ${x.in_use ? "disabled title='In use by a running process'" : ""}></td><td class="p">${esc(x.path)}</td><td>${esc(x.kind)}${x.in_use ? '<span class="badge">in use</span>' : ""}</td><td>${fmtSize(x.size)}</td><td>${fmtDate(x.mtime)}</td></tr>`).join("")}</table>
+    <p class="stat" style="margin-top:12px">Scratchpads belong to sessions that may still be running; only delete ones you no longer need.</p>`;
+  const boxes = () => [...document.querySelectorAll("table.temp input[data-i]")];
+  const upd = () => { const n = boxes().filter(b => b.checked).length; $("#delTemp").disabled = !n; $("#delTemp").textContent = n ? `Delete selected (${n})` : "Delete selected"; };
+  $("#tAll").onchange = e => { boxes().filter(b => !b.disabled).forEach(b => b.checked = e.target.checked); upd(); };
+  boxes().forEach(b => b.onchange = upd);
+  $("#delTemp").onclick = async () => {
+    const items = boxes().filter(b => b.checked).map(b => o[+b.dataset.i]);
+    const ok = await confirmDialog(`Delete ${items.length} temp item${items.length > 1 ? "s" : ""} (${fmtSize(items.reduce((a, x) => a + x.size, 0))})?`,
+      `<ul>${items.map(x => `<li>${esc(x.path)}</li>`).join("")}</ul>`);
+    if (!ok) return;
+    const j = await api("/api/delete-temp", { paths: items.map(x => x.path) });
+    const bad = j.results.filter(x => !x.ok);
+    toast(`Deleted ${j.results.length - bad.length}` + (bad.length ? ` · ${bad.length} failed: ${bad[0].error}` : ""));
+    await load(); showTemp();
+  };
+}
+
+$("#q").oninput = render;
+$("#cfg").onchange = render;
+$("#reload").onclick = load;
+$("#tempBtn").onclick = showTemp;
+$("#selAll").onclick = () => { visible().filter(r => !r.active).forEach(r => SEL.add(key(r))); render(); };
+$("#selNone").onclick = () => { SEL.clear(); render(); };
+$("#delSel").onclick = () => confirmDeleteSessions(DATA.sessions.filter(r => SEL.has(key(r))));
+load().catch(e => $("#stat").textContent = "Error: " + e.message);
+</script>
+</body>
+</html>
